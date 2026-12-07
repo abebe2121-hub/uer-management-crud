@@ -1,5 +1,4 @@
 
-import { Link } from "react-router-dom";
 import {
   BookOpen,
   Pencil,
@@ -13,6 +12,7 @@ import type { Course } from "../../types/Course";
 interface CourseTableProps {
   courses: Course[];
   getUserName: (userId: string) => string;
+  onView: (course: Course) => void;
   onEdit: (course: Course) => void;
   onDelete: (course: Course) => void;
 }
@@ -20,6 +20,7 @@ interface CourseTableProps {
 function CourseTable({
   courses,
   getUserName,
+  onView,
   onEdit,
   onDelete,
 }: CourseTableProps) {
@@ -78,7 +79,6 @@ function CourseTable({
                 key={course.id}
                 className="transition hover:bg-slate-50"
               >
-                {/* Course */}
                 <td className="px-6 py-4">
                   <div className="flex items-center gap-3">
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
@@ -97,24 +97,18 @@ function CourseTable({
                   </div>
                 </td>
 
-                {/* Category */}
                 <td className="px-6 py-4">
                   <span className="inline-flex rounded-lg bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-700">
                     {course.category || "Uncategorized"}
                   </span>
                 </td>
 
-                {/* Assigned User */}
                 <td className="px-6 py-4">
-                  <Link
-                    to={`/users/${course.userId}`}
-                    className="text-sm font-medium text-blue-600 transition hover:text-blue-800 hover:underline"
-                  >
+                  <span className="text-sm font-medium text-blue-600">
                     {getUserName(course.userId)}
-                  </Link>
+                  </span>
                 </td>
 
-                {/* Duration */}
                 <td className="px-6 py-4">
                   <div className="flex items-center gap-2 text-sm text-slate-600">
                     <Clock size={15} className="text-slate-400" />
@@ -122,21 +116,20 @@ function CourseTable({
                   </div>
                 </td>
 
-                {/* Date */}
                 <td className="px-6 py-4 text-sm text-slate-500">
                   {formatDate(course.createdAt)}
                 </td>
 
-                {/* Actions */}
                 <td className="px-6 py-4">
                   <div className="flex items-center justify-center gap-2">
-                    <Link
-                      to={`/users/${course.userId}/courses`}
-                      title="View user's courses"
+                    <button
+                      type="button"
+                      onClick={() => onView(course)}
+                      title="View course details"
                       className="rounded-lg p-2 text-slate-500 transition hover:bg-blue-50 hover:text-blue-600"
                     >
                       <Eye size={17} />
-                    </Link>
+                    </button>
 
                     <button
                       type="button"

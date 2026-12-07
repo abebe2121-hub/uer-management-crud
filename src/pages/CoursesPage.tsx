@@ -1,12 +1,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  BookOpen,
   Plus,
   Search,
+  BookOpen,
+  GraduationCap,
   RefreshCw,
-  Layers3,
-  Users,
   AlertCircle,
   Filter,
   X,
@@ -18,18 +17,24 @@ import CourseForm from "../components/courses/CourseForm";
 import CourseDetails from "../components/courses/CourseDetails";
 
 import { useUsers } from "../hooks/useUsers";
+import userService from "../services/userService";
 import courseService from "../services/courseService";
+
 import type { Course, CourseRequest } from "../types/Course";
 import type { User } from "../types/User";
 
 function CoursesPage() {
-  const { users, loading: usersLoading, error: usersError } = useUsers();
+  const {
+    users,
+    loading: usersLoading,
+    error: usersError,
+  } = useUsers();
 
   const [courses, setCourses] = useState<Course[]>([]);
-  const [loadingCourses, setLoadingCourses] = useState(true);
+  const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [search, setSearch] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
 
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -40,30 +45,26 @@ function CoursesPage() {
 
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
-  // Fetch courses for every registered user.
+  // Load all courses belonging to all users
   const fetchCourses = useCallback(async () => {
     try {
-      setLoadingCourses(true);
+      setLoading(true);
       setError(null);
 
-      const allUsers = await import("../services/userService").then(
-        (module) => module.default.getAll()
-      );
+      const allUsers: User[] = await userService.getAll();
 
       const results = await Promise.all(
-        allUsers.map((user: User) =>
+        allUsers.map((user) =>
           courseService.getByUserId(user.id)
         )
       );
 
       setCourses(results.flat());
     } catch (err) {
-      console.error("Failed to fetch courses:", err);
-      setError(
-        "Unable to load courses. Please check your backend connection."
-      );
+      console.error("Failed to load courses:", err);
+      setError("Failed to load courses. Please try again.");
     } finally {
-      setLoadingCourses(false);
+      setLoading(false);
     }
   }, []);
 
@@ -71,29 +72,38 @@ function CoursesPage() {
     void fetchCourses();
   }, [fetchCourses]);
 
-  // Categories
+  // Get user name using user ID
+  const getUserName = useCallback(
+    (userId: string) => {
+      const user = users.find((item) => item.id === userId);
+      return user?.name || "Unknown User";
+    },
+    [users]
+  );
+
+  // Get unique course categories
   const categories = useMemo(() => {
     return Array.from(
       new Set(
         courses
-          .map((course) => course.category?.trim())
-          .filter((category): category is string => Boolean(category))
+          .map((course) => course.category)
+          .filter((category): category is string =>
+            Boolean(category?.trim())
+          )
       )
     ).sort();
   }, [courses]);
 
-  // Search and category filter
+  // Search and filter courses
   const filteredCourses = useMemo(() => {
     return courses.filter((course) => {
-      const searchValue = search.toLowerCase().trim();
+      const search = searchTerm.toLowerCase();
 
       const matchesSearch =
-        course.courseName.toLowerCase().includes(searchValue) ||
-        (course.description || "").toLowerCase().includes(searchValue) ||
-        (course.category || "").toLowerCase().includes(searchValue) ||
-        (users.find((user) => user.id === course.userId)?.name || "")
-          .toLowerCase()
-          .includes(searchValue);
+        course.courseName.toLowerCase().includes(search) ||
+        (course.description || "").toLowerCase().includes(search) ||
+        (course.category || "").toLowerCase().includes(search) ||
+        getUserName(course.userId).toLowerCase().includes(search);
 
       const matchesCategory =
         selectedCategory === "all" ||
@@ -101,68 +111,84 @@ function CoursesPage() {
 
       return matchesSearch && matchesCategory;
     });
-  }, [courses, search, selectedCategory, users]);
+  }, [courses, searchTerm, selectedCategory, getUserName]);
 
-  const getUserName = (userId: string) => {
-    return (
-      users.find((user) => user.id === userId)?.name || "Unknown User"
-    );
+  // Open create form
+  const handleAddCourse = () => {
+    setEditingCourse(null);
+    setIsFormOpen(true);
   };
 
-  // Create or update course
+  // Open edit form
+  const handleEditCourse = (course: Course) => {
+    setSelectedCourse(null);
+    setIsDetailsOpen(false);
+
+    setEditingCourse(course);
+    setIsFormOpen(true);
+  };
+
+  // Open course details
+  const openDetails = (course: Course) => {
+    setSelectedCourse(course);
+    setIsDetailsOpen(true);
+  };
+
+  // Close details modal
+  const closeDetails = () => {
+    setIsDetailsOpen(false);
+    setSelectedCourse(null);
+  };
+
+  // Save course
   const handleSaveCourse = async (
     courseData: CourseRequest,
     userId: string
   ) => {
     try {
       if (editingCourse) {
-        if (editingCourse.userId === userId) {
-          const updatedCourse = await courseService.update(
-            editingCourse.id,
-            courseData
-          );
-
-          setCourses((previous) =>
-            previous.map((course) =>
-              course.id === updatedCourse.id ? updatedCourse : course
-            )
-          );
-        } else {
-          // The existing API creates courses under a user and updates
-          // course fields, but does not provide a move-course endpoint.
+        if (editingCourse.userId !== userId) {
           throw new Error(
-            "Changing the assigned user is not supported by the current backend API."
+            "Changing the assigned user is not supported yet."
           );
         }
+
+        const updatedCourse = await courseService.update(
+          editingCourse.id,
+          courseData
+        );
+
+        setCourses((previous) =>
+          previous.map((course) =>
+            course.id === updatedCourse.id
+              ? updatedCourse
+              : course
+          )
+        );
       } else {
-        const newCourse = await courseService.create(userId, courseData);
+        const newCourse = await courseService.create(
+          userId,
+          courseData
+        );
 
         setCourses((previous) => [...previous, newCourse]);
       }
 
+      setIsFormOpen(false);
       setEditingCourse(null);
     } catch (err) {
       console.error("Failed to save course:", err);
-      throw err;
+
+      if (err instanceof Error) {
+        throw err;
+      }
+
+      throw new Error("Failed to save course. Please try again.");
     }
   };
 
-  // Open create form
-  const handleCreate = () => {
-    setEditingCourse(null);
-    setIsFormOpen(true);
-  };
-
-  // Open edit form
-  const handleEdit = (course: Course) => {
-    setSelectedCourse(null);
-    setIsDetailsOpen(false);
-    setEditingCourse(course);
-    setIsFormOpen(true);
-  };
-
   // Delete course
-  const handleDelete = async (course: Course) => {
+  const handleDeleteCourse = async (course: Course) => {
     const confirmed = window.confirm(
       `Are you sure you want to delete "${course.courseName}"?`
     );
@@ -179,8 +205,7 @@ function CoursesPage() {
       );
 
       if (selectedCourse?.id === course.id) {
-        setSelectedCourse(null);
-        setIsDetailsOpen(false);
+        closeDetails();
       }
     } catch (err) {
       console.error("Failed to delete course:", err);
@@ -190,133 +215,173 @@ function CoursesPage() {
     }
   };
 
-  const openDetails = (course: Course) => {
-    setSelectedCourse(course);
-    setIsDetailsOpen(true);
-  };
+  // Total courses
+  const totalCourses = courses.length;
 
-  const totalAssignedUsers = useMemo(() => {
-    return new Set(courses.map((course) => course.userId)).size;
-  }, [courses]);
+  // Users who have courses
+  const usersWithCourses = new Set(
+    courses.map((course) => course.userId)
+  ).size;
 
   return (
     <MainLayout>
-      <div className="space-y-8 pb-10">
+      <div className="space-y-6">
 
-        {/* Header */}
-        <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
+        {/* Page Header */}
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-blue-600">
-              <BookOpen size={17} />
-              Course Administration
+            <div className="flex items-center gap-3">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-100 text-blue-700">
+                <GraduationCap size={26} />
+              </div>
+
+              <div>
+                <h1 className="text-2xl font-bold text-slate-900">
+                  Course Management
+                </h1>
+
+                <p className="mt-1 text-sm text-slate-500">
+                  Manage all courses assigned to your users.
+                </p>
+              </div>
             </div>
-
-            <h1 className="text-3xl font-bold tracking-tight text-slate-900">
-              Courses Management
-            </h1>
-
-            <p className="mt-2 text-sm text-slate-500">
-              Create, organize, search, and manage all registered courses.
-            </p>
           </div>
 
-          <button
-            type="button"
-            onClick={handleCreate}
-            disabled={usersLoading || users.length === 0}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Plus size={19} />
-            Add New Course
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => void fetchCourses()}
+              disabled={loading}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <RefreshCw
+                size={17}
+                className={loading ? "animate-spin" : ""}
+              />
+              Refresh
+            </button>
+
+            <button
+              type="button"
+              onClick={handleAddCourse}
+              disabled={usersLoading || users.length === 0}
+              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Plus size={18} />
+              Add Course
+            </button>
+          </div>
         </div>
 
-        {/* Error */}
+        {/* Error Message */}
         {(error || usersError) && (
           <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-red-700">
             <AlertCircle size={20} className="mt-0.5 shrink-0" />
+
             <div className="flex-1">
-              <p className="font-semibold">Unable to load course data</p>
+              <p className="font-semibold">
+                Unable to load course information
+              </p>
+
               <p className="mt-1 text-sm">
                 {error || usersError}
               </p>
+
+              <button
+                type="button"
+                onClick={() => void fetchCourses()}
+                className="mt-2 text-sm font-bold underline"
+              >
+                Try again
+              </button>
             </div>
 
             <button
               type="button"
-              onClick={() => void fetchCourses()}
-              className="text-sm font-semibold underline"
+              onClick={() => setError(null)}
+              title="Dismiss"
+              className="rounded-lg p-1 transition hover:bg-red-100"
             >
-              Retry
+              <X size={18} />
             </button>
           </div>
         )}
 
         {/* Statistics */}
-        <section className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex items-center justify-between">
-              <div className="rounded-xl bg-blue-50 p-3 text-blue-600">
+              <div>
+                <p className="text-sm font-medium text-slate-500">
+                  Total Courses
+                </p>
+
+                <h2 className="mt-2 text-3xl font-bold text-slate-900">
+                  {loading ? "..." : totalCourses}
+                </h2>
+
+                <p className="mt-1 text-xs text-slate-400">
+                  All registered courses
+                </p>
+              </div>
+
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
                 <BookOpen size={24} />
               </div>
-              <span className="text-xs font-semibold text-blue-600">
-                All Courses
-              </span>
             </div>
-
-            <p className="mt-5 text-sm font-medium text-slate-500">
-              Total Courses
-            </p>
-
-            <h2 className="mt-1 text-3xl font-bold text-slate-900">
-              {courses.length}
-            </h2>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex items-center justify-between">
-              <div className="rounded-xl bg-purple-50 p-3 text-purple-600">
-                <Layers3 size={24} />
+              <div>
+                <p className="text-sm font-medium text-slate-500">
+                  Users with Courses
+                </p>
+
+                <h2 className="mt-2 text-3xl font-bold text-slate-900">
+                  {loading ? "..." : usersWithCourses}
+                </h2>
+
+                <p className="mt-1 text-xs text-slate-400">
+                  Users assigned at least one course
+                </p>
               </div>
-              <span className="text-xs font-semibold text-purple-600">
-                Categories
-              </span>
+
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-purple-50 text-purple-600">
+                <GraduationCap size={24} />
+              </div>
             </div>
-
-            <p className="mt-5 text-sm font-medium text-slate-500">
-              Total Categories
-            </p>
-
-            <h2 className="mt-1 text-3xl font-bold text-slate-900">
-              {categories.length}
-            </h2>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex items-center justify-between">
-              <div className="rounded-xl bg-green-50 p-3 text-green-600">
-                <Users size={24} />
+              <div>
+                <p className="text-sm font-medium text-slate-500">
+                  Categories
+                </p>
+
+                <h2 className="mt-2 text-3xl font-bold text-slate-900">
+                  {loading ? "..." : categories.length}
+                </h2>
+
+                <p className="mt-1 text-xs text-slate-400">
+                  Different course categories
+                </p>
               </div>
-              <span className="text-xs font-semibold text-green-600">
-                Assigned
-              </span>
+
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                <Filter size={24} />
+              </div>
             </div>
-
-            <p className="mt-5 text-sm font-medium text-slate-500">
-              Users with Courses
-            </p>
-
-            <h2 className="mt-1 text-3xl font-bold text-slate-900">
-              {totalAssignedUsers}
-            </h2>
           </div>
-        </section>
 
-        {/* Search and Filters */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
+        </div>
 
-            {/* Search */}
+        {/* Search and Filter */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-col gap-4 md:flex-row">
+
             <div className="relative flex-1">
               <Search
                 size={19}
@@ -325,34 +390,22 @@ function CoursesPage() {
 
               <input
                 type="text"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                value={searchTerm}
+                onChange={(event) =>
+                  setSearchTerm(event.target.value)
+                }
                 placeholder="Search course, category, description or user..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-11 pr-10 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-11 pr-4 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-50"
               />
-
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-200"
-                  aria-label="Clear search"
-                >
-                  <X size={16} />
-                </button>
-              )}
             </div>
 
-            {/* Category Filter */}
-            <div className="flex items-center gap-3 lg:w-64">
-              <Filter size={18} className="shrink-0 text-slate-400" />
-
+            <div className="md:w-64">
               <select
                 value={selectedCategory}
                 onChange={(event) =>
                   setSelectedCategory(event.target.value)
                 }
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-50"
               >
                 <option value="all">All Categories</option>
 
@@ -364,100 +417,89 @@ function CoursesPage() {
               </select>
             </div>
 
-            {/* Refresh */}
-            <button
-              type="button"
-              onClick={() => void fetchCourses()}
-              disabled={loadingCourses}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
-            >
-              <RefreshCw
-                size={17}
-                className={loadingCourses ? "animate-spin" : ""}
-              />
-              Refresh
-            </button>
           </div>
-
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
-            <p className="text-sm text-slate-500">
-              Showing{" "}
-              <span className="font-bold text-slate-800">
-                {filteredCourses.length}
-              </span>{" "}
-              of{" "}
-              <span className="font-bold text-slate-800">
-                {courses.length}
-              </span>{" "}
-              courses
-            </p>
-
-            {(search || selectedCategory !== "all") && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch("");
-                  setSelectedCategory("all");
-                }}
-                className="text-sm font-semibold text-blue-600 hover:text-blue-800"
-              >
-                Clear all filters
-              </button>
-            )}
-          </div>
-        </section>
+        </div>
 
         {/* Course Table */}
-        {loadingCourses || usersLoading ? (
-          <div className="flex min-h-64 flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white">
-            <RefreshCw size={32} className="animate-spin text-blue-600" />
-            <p className="mt-4 text-sm font-semibold text-slate-600">
-              Loading courses...
+        <div className="space-y-4">
+
+          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">
+                All Courses
+              </h2>
+
+              <p className="mt-1 text-sm text-slate-500">
+                Browse and manage your course records.
+              </p>
+            </div>
+
+            <p className="text-sm font-medium text-slate-500">
+              Showing {filteredCourses.length} of {totalCourses} courses
             </p>
           </div>
-        ) : error || usersError ? null : (
-          <CourseTable
-            courses={filteredCourses}
-            getUserName={getUserName}
-            onEdit={handleEdit}
-            onDelete={handleDelete}
-          />
-        )}
 
-        {/* Form */}
-        <CourseForm
-          isOpen={isFormOpen}
-          onClose={() => {
-            setIsFormOpen(false);
-            setEditingCourse(null);
-          }}
-          onSubmit={handleSaveCourse}
-          users={users}
-          initialCourse={editingCourse}
-        />
+          {loading || usersLoading ? (
+            <div className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center">
+              <RefreshCw
+                size={30}
+                className="mx-auto animate-spin text-blue-600"
+              />
 
-        {/* Details */}
-        <CourseDetails
-          course={selectedCourse}
-          userName={
-            selectedCourse
-              ? getUserName(selectedCourse.userId)
-              : ""
-          }
-          isOpen={isDetailsOpen}
-          onClose={() => {
-            setIsDetailsOpen(false);
-            setSelectedCourse(null);
-          }}
-          onEdit={handleEdit}
-        />
+              <p className="mt-4 font-semibold text-slate-700">
+                Loading courses...
+              </p>
 
+              <p className="mt-1 text-sm text-slate-400">
+                Please wait while we retrieve your data.
+              </p>
+            </div>
+          ) : (
+            <CourseTable
+              courses={filteredCourses}
+              getUserName={getUserName}
+              onView={openDetails}
+              onEdit={handleEditCourse}
+              onDelete={handleDeleteCourse}
+            />
+          )}
+
+        </div>
+
+        {/* Deleting Status */}
         {deletingId !== null && (
-          <div className="fixed bottom-5 right-5 z-[120] rounded-xl bg-slate-900 px-5 py-3 text-sm font-medium text-white shadow-xl">
+          <p className="text-sm text-slate-500">
             Deleting course...
-          </div>
+          </p>
         )}
+
       </div>
+
+      {/* Create / Edit Course Modal */}
+      <CourseForm
+        isOpen={isFormOpen}
+        onClose={() => {
+          setIsFormOpen(false);
+          setEditingCourse(null);
+        }}
+        onSubmit={handleSaveCourse}
+        users={users}
+        initialCourse={editingCourse}
+      />
+
+      {/* Course Details Modal */}
+      <CourseDetails
+        course={selectedCourse}
+        userName={
+          selectedCourse
+            ? getUserName(selectedCourse.userId)
+            : ""
+        }
+        isOpen={isDetailsOpen}
+        onClose={closeDetails}
+        onEdit={handleEditCourse}
+      />
+
     </MainLayout>
   );
 }

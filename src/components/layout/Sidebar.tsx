@@ -3,7 +3,6 @@ import { useNavigate, NavLink } from "react-router-dom";
 import {
   LayoutDashboard,
   Users,
-  Settings,
   GraduationCap,
   BarChart3,
   BookOpen,
@@ -49,10 +48,10 @@ function Sidebar({ isOpen, onClose }: SidebarProps) {
 
     if (!confirmed) return;
 
-    // Clear common authentication data.
     localStorage.removeItem("token");
     localStorage.removeItem("accessToken");
     localStorage.removeItem("user");
+
     sessionStorage.clear();
 
     onClose();
@@ -69,6 +68,7 @@ function Sidebar({ isOpen, onClose }: SidebarProps) {
         />
       )}
 
+      {/* Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col
         bg-slate-950 text-white shadow-2xl transition-transform duration-300
@@ -76,7 +76,7 @@ function Sidebar({ isOpen, onClose }: SidebarProps) {
         ${isOpen ? "translate-x-0" : "-translate-x-full"}`}
       >
         {/* Sidebar Header */}
-        <div className="flex h-20 items-center justify-between border-b border-slate-800 px-6">
+        <div className="flex h-20 shrink-0 items-center justify-between border-b border-slate-800 px-6">
           <div className="flex items-center gap-3">
             <div className="rounded-xl bg-blue-600 p-2 shadow-lg shadow-blue-600/20">
               <GraduationCap size={25} />
@@ -86,13 +86,16 @@ function Sidebar({ isOpen, onClose }: SidebarProps) {
               <h1 className="text-lg font-bold tracking-wide">
                 UserManager
               </h1>
+
               <p className="text-xs text-slate-400">
                 Management System
               </p>
             </div>
           </div>
 
+          {/* Mobile Close Button */}
           <button
+            type="button"
             onClick={onClose}
             className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-800 hover:text-white lg:hidden"
             aria-label="Close sidebar"
@@ -124,14 +127,15 @@ function Sidebar({ isOpen, onClose }: SidebarProps) {
                 }
               >
                 <Icon size={20} />
+
                 <span>{item.name}</span>
               </NavLink>
             );
           })}
         </nav>
 
-        {/* Sidebar Footer - Logout */}
-        <div className="border-t border-slate-800 p-4">
+        {/* Sidebar Footer */}
+        <div className="shrink-0 border-t border-slate-800 p-4">
           <button
             type="button"
             onClick={handleLogout}
